@@ -11,6 +11,14 @@ import base64
 from passlib.context import CryptContext
 import uuid
 import json
+import logging
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Baggage Tracking System API", version="1.0.0")
 
@@ -424,28 +432,37 @@ async def get_flights():
 async def create_baggage(
     baggage_data: BaggageCreate, current_user_id: str = Depends(verify_token)
 ):
-    print(f"🎒 Received baggage creation request: {baggage_data}")
-    print(f"👤 Current user ID: {current_user_id}")
+    logger.info(f"🎒 Received baggage creation request")
+    logger.info(f"📦 Baggage data: PNR={baggage_data.pnr}, Passenger={baggage_data.passengerName}, Flight={baggage_data.flightNumber}")
+    logger.info(f"🛍️ Number of bags: {len(baggage_data.bags)}")
+    logger.info(f"👤 Current user ID: {current_user_id}")
 
     current_user = users_db.get(current_user_id)
     if not current_user or current_user["role"] != "admin":
+        logger.error(f"❌ Unauthorized user: {current_user_id}")
         raise HTTPException(status_code=403, detail="Only admins can create baggage")
-
-    print(f"✅ User validated: {current_user['name']}")
+    
+    logger.info(f"✅ User validated: {current_user['name']} at {current_user['location']}")
 
     # Validate flight exists
     if baggage_data.flightNumber not in flights_db:
-        print(f"❌ Flight not found: {baggage_data.flightNumber}")
-        print(f"Available flights: {list(flights_db.keys())}")
-        raise HTTPException(
-            status_code=400, detail=f"Flight {baggage_data.flightNumber} not found"
-        )
-
+        logger.error(f"❌ Flight not found: {baggage_data.flightNumber}")
+        logger.info(f"Available flights: {list(flights_db.keys())}")
+        raise HTTPException(status_code=400, detail=f"Flight {baggage_data.flightNumber} not found")
+    
+    logger.info(f"✅ Flight validated: {baggage_data.flightNumber}")
+    
     created_baggage = []
+    logger.info(f"🔄 Processing {len(baggage_data.bags)} bags...")
 
-    for bag in baggage_data.bags:
+    for i, bag in enumerate(baggage_data.bags, 1):
+        logger.info(f"🎒 Processing bag {i}/{len(baggage_data.bags)}: {bag.weight}kg - {bag.description}")
+        
         baggage_id = str(uuid.uuid4())
+        logger.info(f"🆔 Generated baggage ID: {baggage_id}")
+        
         qr_code = generate_qr_code(baggage_id)
+        logger.info(f"📱 Generated QR code")
 
         flight = flights_db[baggage_data.flightNumber]
 
@@ -460,8 +477,8 @@ async def create_baggage(
             "status": "checked_in",
             "currentLocation": current_user["location"],
             "qrCode": qr_code,
-            "weight": bag.get("weight"),
-            "description": bag.get("description"),
+            "weight": bag.weight,
+            "description": bag.description,
             "createdAt": datetime.now().isoformat(),
             "updatedAt": datetime.now().isoformat(),
         }
